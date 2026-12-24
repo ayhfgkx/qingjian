@@ -541,3 +541,22 @@ fn chosen_long_word_survives_choice_model_when_misspelled() {
         assert_eq!(lead_after_choice(&mut engine), "左上角", "{chosen_as}");
     }
 }
+
+#[test]
+fn an_edge_tap_competes_with_every_complete_reading() {
+    // `shangou` 切成 shang'ou 读不通顺，切成 shan'gou 是词：不因前一种切法改成 shanhou
+    let dict = Dictionary::parse(
+        "山沟\tshan gou\t50000\n山后\tshan hou\t20000\n上\tshang\t100\n欧\tou\t100\n",
+    )
+    .unwrap();
+    let mut engine = Engine::new(dict);
+    for (at, key) in "shangou".chars().enumerate() {
+        let hint = (at == 4).then_some(crate::TouchHint {
+            alt: 'h',
+            cost: 1.0,
+        });
+        engine.push_with_hint(key, hint);
+    }
+    let first = engine.query().unwrap().candidates.items[0].text.clone();
+    assert_eq!(first, "山沟");
+}

@@ -1,7 +1,7 @@
 //! 整段拼写纠错：找一处编辑的纠正并按个人敲错表打折。
 
-use crate::engine::Learner;
 use crate::engine::keys::reads_as_typed;
+use crate::engine::{Learner, TIED_SEGMENTATIONS};
 use crate::sentence::Conversion;
 use crate::shuangpin::{Layout, shuangpin_adjacent};
 use crate::touch_hint::TouchHint;
@@ -261,10 +261,8 @@ impl Engine {
         // 敲的拼音个个音节都完整（`shabi`、`nihaoa`）就照原样读，不拿整段换成别的拼音；
         // 整句里按敲错边读出的那条只当备选（[`Self::plain_sentence`]）。有落点提示的只试那一键（`eomen` → `women`）
         if tail.is_empty() && segmentations.iter().any(reads_as_typed) {
-            if self.composition.has_touch_hints()
-                && let Some(raw_seg) = segmentations.iter().find(|s| reads_as_typed(s))
-            {
-                return self.find_pinyin_spatial_edge_correction(scope, raw_seg);
+            if self.composition.has_touch_hints() {
+                return self.find_pinyin_spatial_edge_correction(scope, &segmentations);
             }
             return None;
         }
@@ -392,12 +390,21 @@ impl Engine {
     fn find_pinyin_spatial_edge_correction(
         &self,
         scope: &str,
-        raw_seg: &Segmentation,
+        segmentations: &[Segmentation],
     ) -> Option<Correction> {
         let (index, from, hint, corrected) =
             self.most_edged_key(scope, correction::typo::adjacent)?;
         let segmentation = correction::complete_segmentation(&corrected)?;
-        let found = self.clearly_better(raw_seg, &segmentation, hint.cost)?;
+        // 原样有几种切法时（`shangou`：山沟 / 上欧）排在前面的几种都要比得过
+        let mut found = None;
+        for typed in segmentations
+            .iter()
+            .filter(|s| reads_as_typed(s))
+            .take(TIED_SEGMENTATIONS)
+        {
+            found = Some(self.clearly_better(typed, &segmentation, hint.cost)?);
+        }
+        let found = found?;
         let static_score = found.static_score - found.penalty - hint.cost;
         if self
             .mixed_score_against_correction(scope)
